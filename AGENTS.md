@@ -49,7 +49,7 @@ Menus are built in `buildMenu()` in `main.js`. A menu click sends `{ type, ... }
 One NEO for everyone. NEO → Options… (File → Options… off the Mac; FEATURES & OPTIONS in `app/options.js`) turns NEO's features on and off and holds the settings that used to be menu ticks. The features are `FEATURES` in `app/core.js`; `featureOn(key)` asks whether one is on (`library.features`, in library.json, so every device of the library follows it).
 
 - A menu item that belongs to a feature carries `feature: '<key>'` in `buildMenu()`; `featureTemplate` leaves it out (and the separators it would strand) while that feature is off. The window reports the features with `window.neo.featuresState` (`reportFeatures`). A key, right-click choice or pane asks `featureOn('<key>')`.
-- The features: `cards` (outline cards, loose cards, cards beside the page), `notesPages` (chapter notes pages), `poetry`, `footnotes`, `formatting` (alignment, Align Book Prose, Other Font…), `penNames` (pen names, binding shelves, the anthology, Duplicate, Reshelve), `covers` (painted covers, Cover Art…), `pages` (Show Pages, two pages, page width), `focus`, `readAloud` (and Look Up), `vim`, `exports` (Manuscript Format, txt/md/html, Import Chapters). Scripts, LitRPG boxes, the tab keys and Fountain/Final Draft import are for everyone.
+- The features: `cards` (outline cards, loose cards, cards beside the page), `notesPages` (chapter notes pages), `poetry`, `footnotes`, `formatting` (alignment, Align Book Prose, Other Font…), `penNames` (pen names, binding shelves, the anthology, Duplicate, Reshelve), `covers` (painted covers, Cover Art…), `pages` (Show Pages, two pages, page width), `focus`, `readAloud` (and Look Up), `vim`, `exports` (Manuscript Format, txt/md/html, Typst, Import Chapters). Scripts, LitRPG boxes, the tab keys and Fountain/Final Draft import are for everyone.
 - The settings in Options: Markdown emphasis (`library.markdownOff`), counting by words or characters (`library.countUnit`, below), non-breaking marks, press and hold for accents (Mac), new books open to, chapter titles only (with More exports), the interface and spellcheck languages, the interface size. Menus hold actions; Options holds settings. The page (Night, Paper, Light), Brighter Interface, Typewriter Scrolling, the fonts and drop cap stay in the menus: the writer's eyes decide them while writing.
 - A feature that's off takes NEO's defaults (`applyLook`) and never erases the writer's choices: they wait in library.json for its return.
 - Nothing a book already holds is hidden. A footnote, poetry paragraph, bound shelf, painted cover, loose card or chapter notes page with notes on it opens and exports as before, and other pen names stay reachable.
@@ -103,6 +103,14 @@ A book whose `book.json` says `"format": "screenplay"` is a script. Right-click 
 - Face: IBM Plex Mono, bundled as TrueType in `fonts/` (OFL). It's embedded in the PDF and paperback (`exportFontFaces`) and carried as files in the EPUB (`litrpgEpubFonts`, only the styles a box uses). Word gets the `LitRPG` paragraph style in Courier New: a border and gray fill that Word draws as one box over the run of lines. Manuscript Format has the same style (and Courier Prime in its PDF).
 - In the HTML-based exports (PDF, paperback, EPUB) a run of spaces goes out as alternating no-break spaces (`litrpgSpaces`) so no reader collapses a column, and box lines carry `lt-top` / `lt-end` for their edges. Markdown gets a fenced block, plain text the lines as typed.
 - `npm run test:litrpg` (`scripts/litrpg.e2e.js`; `OUT=<folder>` keeps the exported files and a picture of the page).
+
+## Typst
+
+File → Export → Typst (part of More exports; desktop only) writes the book as one `.typ` file (`buildTypst`, TYPST in `app/print.js`): a short style block at the top for the writer to change (`typstStyle`), then the book. NEO doesn't bundle or run Typst.
+
+- Typst's defaults do the work. The style holds only what a novel needs beyond them. The page's typeface and the drop cap's come from the writer's own choice (`typstLook`), with their stand-ins; Typst warns about any the computer lacks. One package, `droplet`, sets the drop cap, imported only when the writer has one, since Typst downloads it at the first compile. It breaks the next paragraph's indent; the empty line in `opening` puts it back.
+- `typstText` escapes what the writer typed; `typstCalls` puts a `;` after a call that a following `;`, `(` or `.word` would otherwise join. Any new markup goes through both.
+- `scripts/typst.test.js` compiles a book and reads its words back where `typst` and `pdftotext` are installed (`OUT=<folder>` keeps the files).
 
 ## Manuscript format
 

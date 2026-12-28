@@ -1,5 +1,11 @@
 [
   {
+    "version": "2.0.4",
+    "items": [
+      "**Typst export.** File → Export → Typst (.typ) writes your book as Typst source, with your typeface and drop cap, footnotes, contents and a short style block at the top to make your own. Turn on More exports in Options to see it."
+    ]
+  },
+  {
     "version": "2.0.3",
     "items": [
       "**Undo you can trust.** Undo now puts the page back exactly as it was, step by step, through joined and split paragraphs, poetry, pastes, scene breaks and Darlings.",

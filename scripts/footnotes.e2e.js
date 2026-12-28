@@ -288,6 +288,15 @@ test('Markdown: [^1] and its definition', async () => {
   assert.match(md, /\[\^2\]: Dawn, by the station clock\./);
 });
 
+test('Typst: a real footnote at its place in the line', async () => {
+  const typ = fs.readFileSync(await exported('typ', 'fn.typ'), 'utf8');
+  assert.match(typ, /older than the road\.#footnote\[Weights in "stone" & pounds \\<1894>\.\] The clerk/);
+  assert.match(typ, /#set text\(font: \("[^"]+", "[^"]+"/, 'the page\'s typeface');
+  assert.match(typ, /#opening\[T\]\[he scale was older/);
+  assert.match(typ, /at dawn\.#footnote\[Dawn, by the station clock\.\]/);
+  assert.doesNotMatch(typ, /\u200B/);
+});
+
 test('Web page: the number links to the note at the chapter\'s end', async () => {
   const html = fs.readFileSync(await exported('html', 'fn.html'), 'utf8');
   assert.match(html, /road\.<sup class="fnref"><a href="#fn1" id="fnr1">1<\/a><\/sup>/);

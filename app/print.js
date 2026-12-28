@@ -537,6 +537,168 @@ function buildMd(data) {
   return out;
 }
 
+/* ---------- TYPST ---------- */
+
+// A book as Typst source (typst.app), for a writer who sets it themselves.
+// Typst's own defaults do most of the work, so the style is only what a
+// novel needs beyond them, at the top of the file where it's easy to change.
+// `fonts`: the page's typeface and the drop cap's, as Typst lists (typstLook);
+// one left out is Typst's own typeface, or no drop cap.
+const typstStyle = (fonts) => `// ===== STYLE: change anything here =====
+#set page(paper: "a5")
+${fonts.body ? `#set text(font: ${fonts.body}) // the first one this computer has\n` : ''}#set par(justify: true, first-line-indent: 1.5em, spacing: 0.65em)
+#set smartquote(enabled: false) // quotation marks stay as they were typed
+
+// a chapter starts a new page (to: "odd" for always a right-hand one)
+#show heading: it => {
+  pagebreak(weak: true)
+  align(center, block(above: 4em, below: 3em, it))
+}
+
+#let scene-break = align(center, block(above: 1.5em, below: 1.5em)[\\* \\* \\*])
+#let blank-line = v(1.5em)
+#let flush(body) = { set par(first-line-indent: 0pt); body }
+#let poetry(body) = block(above: 1.2em, below: 1.2em, inset: (left: 2em), {
+  set par(justify: false, hanging-indent: 1em)
+  body
+})
+#let system-box(body) = block(above: 1.2em, below: 1.2em, width: 100%, inset: 0.8em, stroke: 0.5pt + gray, fill: luma(240), {
+  set par(justify: false)
+  set text(font: "DejaVu Sans Mono", size: 0.8em, hyphenate: false)
+  body
+})
+${fonts.cap ? `
+// a chapter's drop cap, by the droplet package (Typst downloads it once)
+#import "@preview/droplet:0.3.1": dropcap
+#let opening(cap, body) = {
+  block(above: 0.65em, below: 0pt, dropcap(height: 2, gap: 3pt, font: ${fonts.cap}, cap, body))
+  // an empty line of no height, so the next paragraph keeps its indent
+  { set par(spacing: 0pt); par(box()) }
+}
+` : ''}`;
+
+// The typefaces the writer chose, each with the page's own stand-ins after
+// it. CSS's generic names (serif, cursive) are no fonts to Typst.
+function typstLook() {
+  const list = (stack) => {
+    const names = stack.split(',').map((s) => s.trim().replace(/^["']|["']$/g, ''))
+      .filter((s) => s && !/^(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-\w+|-apple-system)$/i.test(s));
+    return names.length > 1 ? `(${names.map(typstString).join(', ')})` : names.length ? typstString(names[0]) : '';
+  };
+  return { body: list(exportBodyFont()), cap: (library.fonts || {}).dropcap === 'none' ? '' : list(exportDropCapFont()) };
+}
+
+// The writer's characters that Typst would read as markup: always these,
+// and some only where they'd mean something (-- ... // a minus before a
+// digit; a heading's = or a list's - at a line's start).
+function typstText(s) {
+  return String(s || '').replace(/\s*\n\s*/g, ' ')
+    .replace(/[\\#$*_`<@~[\]]|-(?=[-?\d])|\.(?=\.\.)|\/(?=[/*])/g, '\\$&')
+    .replace(/^(\s*)(=+|[-+/])(?=\s|$)/, '$1\\$2')
+    .replace(/^(\s*\d+)\.(?=\s|$)/, '$1\\.');
+}
+const typstString = (s) => JSON.stringify(String(s || '').replace(/\s+/g, ' '));
+// After a call's closing bracket, a ; or ( or .word would be read as more
+// code; a ; of its own ends the call first. (A bracket of the writer's own
+// is always \], so an unescaped one is a call's.)
+const typstCalls = (s) => s.replace(/((?:^|[^\\])(?:\\\\)*\])(?=[;([]|\.[\p{L}_])/gu, '$1;');
+
+const TYPST_MARKS = [{ key: 'b', open: '#strong[', close: ']' }, { key: 'i', open: '#emph[', close: ']' },
+  { key: 's', open: '#strike[', close: ']' }, { key: 'u', open: '#underline[', close: ']' }];
+// notes and line breaks stand as single marks until the emphasis is closed
+// around them, as in buildMd
+function typstRuns(runs) {
+  const notes = [];
+  const marked = markedRuns((runs || []).map((r) => {
+    if (r.fn !== undefined) return { text: `\uE001${notes.push(r.fn) - 1}\uE002` };
+    return r.br ? { ...r, text: '\uE003' } : r;
+  }), TYPST_MARKS, typstText);
+  return typstCalls(marked
+    .replace(/\uE001(\d+)\uE002/g, (_m, n) => `#footnote[${typstText(notes[n]).trim()}]`)
+    .replace(/ *\uE003 */g, ' \\\n'));
+}
+
+// A chapter's opening paragraph with its first letter apart, for the drop
+// cap; '' where the page would set none (a footnote first, a line that's
+// centered, a letter alone)
+function typstOpening(p) {
+  const [first, ...rest] = p.runs || [];
+  if (!first || !first.text || p.align === 'center' || p.align === 'right') return '';
+  const text = first.text.trimStart();
+  const cap = capOf(text);
+  const after = text.slice(cap.length);
+  const body = typstRuns([{ ...first, text: after.trimStart() }, ...rest]).trim();
+  if (!cap || !body) return '';
+  // ("A man": the space after the letter would be lost beside a drop cap)
+  const space = /^\s/.test(after || (rest[0] && rest[0].text) || '') ? '#h(0.25em)' : '';
+  return `#opening[${typstRuns([{ ...first, text: cap }])}][${space}${body}]`;
+}
+
+// Paragraphs, with poetry and LitRPG boxes gathered so a verse or a box is
+// one block of lines. `cap`: the first line of prose gets the drop cap,
+// unless it's speech opened with a dash, as on the page.
+function typstParas(paras, cap = false) {
+  const kindOf = (p) => (p.sceneBreak || p.blank ? '' : p.litrpg ? 'system-box' : p.poetry ? 'poetry' : '');
+  const out = [];
+  for (let i = 0; i < paras.length; i++) {
+    const p = paras[i];
+    if (p.sceneBreak) { out.push('#scene-break'); continue; }
+    if (p.blank) { out.push('#blank-line'); continue; }
+    const kind = kindOf(p);
+    let text;
+    if (kind) {
+      const lines = [];
+      for (; i < paras.length && kindOf(paras[i]) === kind && paras[i].align === p.align; i++) {
+        const runs = paras[i].runs || [];
+        lines.push(typstRuns(kind === 'system-box' ? runs.map((r) => (r.text ? { ...r, text: litrpgSpaces(r.text) } : r)) : runs).trimEnd());
+      }
+      i--;
+      text = `#${kind}[\n${lines.join(' \\\n')}\n]`;
+    } else {
+      const opening = cap && !OPENING_DASH.test(p.text) ? typstOpening(p) : '';
+      cap = false;
+      if (opening) { out.push(opening); continue; }
+      text = typstRuns(p.runs).trim();
+      if (p.flush) text = `#flush[${text}]`;
+    }
+    // (prose is justified already)
+    out.push(p.align === 'center' || p.align === 'right' ? `#align(${p.align})[${text}]` : text);
+  }
+  return out.join('\n\n');
+}
+
+function buildTypst(data, fonts = typstLook()) {
+  const d = data || bookExportData();
+  const [lang, region] = String(d.language || 'en').split(/[-_]/);
+  const out = [typstStyle(fonts), '// ===== BOOK =====',
+    `#set document(title: ${typstString(d.title)}, author: ${typstString(d.author)})\n`
+    + `#set text(lang: ${typstString(lang.toLowerCase())}${/^[a-z]{2}$/i.test(region || '') ? `, region: ${typstString(region.toUpperCase())}` : ''})\n`,
+    '#align(center + horizon)[\n'
+    + `  #text(size: 2em)[${typstText(d.title)}]\n\n`
+    + (d.subtitle ? `  #emph[${typstText(d.subtitle)}]\n\n` : '')
+    + `  #v(2em)\n  ${typstText(d.author)}\n]\n`];
+  // the contents follow the pages at the front, and page 1 is the first
+  // page after them
+  let contents = !!d.contents;
+  let numbered = false;
+  for (const ch of d.sections) {
+    if (!ch.front) {
+      if (contents) { out.push('#outline()\n'); contents = false; }
+      if (!numbered) { out.push('#set page(numbering: "1")\n#counter(page).update(1)\n'); numbered = true; }
+    }
+    const text = typstParas(ch.paras, !!fonts.cap && ch.kind === 'chapter');
+    if (['copyright', 'dedication', 'epigraph'].includes(ch.kind)) {
+      out.push(`#pagebreak(weak: true)\n#align(${ch.kind === 'copyright' ? 'bottom' : 'center + horizon'})[\n${text}\n]\n`);
+      continue;
+    }
+    // (a story with no chapters has no heading to start its page)
+    out.push((ch.heading ? `${'='.repeat(1 + (ch.level || 0))} ${typstText(plainHeading(ch))}` : '#pagebreak(weak: true)') + '\n');
+    if (text) out.push((ch.kind === 'part' ? `#align(center)[\n${text}\n]` : text) + '\n');
+  }
+  if (contents) out.push('#outline()\n');
+  return out.join('\n');
+}
+
 // The Web Page and PDF read in the page's own typeface. A face NEO ships
 // (the @font-face rules in styles.css, the body fonts on Linux) travels
 // inside the file, so the PDF matches the page on any machine; a font the
@@ -1842,6 +2004,7 @@ async function doExport(format, chId = null) {
     else if (format === 'epub') payload = { format, defaultName, zipEntries: await buildEpubEntries(data) };
     else if (format === 'txt') payload = { format, defaultName, content: buildTxt(data) };
     else if (format === 'md') payload = { format, defaultName, content: buildMd(data) };
+    else if (format === 'typ') payload = { format, defaultName, content: buildTypst(data) };
     else {
       const d = data || bookExportData();
       payload = { format, defaultName, content: buildHtml(d, { cover: one ? null : await exportCover(d), fonts: await exportFontFaces(d) }) };
